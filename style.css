@@ -106,3 +106,44 @@ main{padding-bottom:calc(166px + env(safe-area-inset-bottom,0px))}
 @keyframes nxGraphAppear{from{opacity:.5;transform:translateY(3px)}to{opacity:1;transform:none}}
 @media(max-width:370px){.portfolio-mode{gap:6px}.portfolio-switch button{padding:5px 7px}.portfolio-return strong{font-size:20px}.nav button span{font-size:9px}}
 @media(prefers-reduced-motion:reduce){.nx-nav-lens{transition:none!important;animation:none!important}.nav button .nx-nav-icon{transform:none!important}}
+
+
+/* Fast compositor-only transitions. No full-screen blur/repaint on mobile. */
+html,body{overflow-x:clip}
+.nav,.search,.sheet,.nx-refresh-hud{
+  -webkit-backdrop-filter:none;backdrop-filter:none;
+  background:linear-gradient(145deg,#ffffff0c,#ffffff02 50%),rgba(27,31,38,.96);
+  box-shadow:0 5px 15px #0005,inset 0 1px 0 #ffffff18
+}
+.nav{isolation:isolate;border-color:#ffffff29;transform:translate3d(-50%,0,0)}
+.search{transform:translate3d(-50%,0,0)}
+.search[hidden]{display:none}
+.nx-nav-lens{
+  background:linear-gradient(145deg,#e4efff23,#8ea5c20c 48%,#e8f2ff13);
+  box-shadow:inset 0 1px 1px #ffffff35,inset 0 -1px 1px #a9d6f12a,0 2px 5px #0004;
+  border-color:#b4c9d65c;
+  transform:translate3d(calc(var(--nav-current,0)*100%),0,0);
+  transition:transform 180ms cubic-bezier(.2,.75,.25,1),opacity 120ms ease;
+  will-change:transform
+}
+.nx-nav-lens::after{background:none;box-shadow:none}
+.nav[data-slide="true"] .nx-nav-lens{animation:none}
+.nav[data-drag="true"] .nx-nav-lens{
+  transition:none;animation:none;
+  transform:translate3d(calc(var(--nav-drag,0)*100%),0,0) scaleX(1.06);
+  box-shadow:inset 0 1px 1px #ffffff35,inset 0 -1px 1px #a9d6f12a,0 2px 5px #0004
+}
+.nav button{transition:color 100ms ease;box-shadow:none}
+.nav button .nx-nav-icon{transition:none}
+.nav button.selected .nx-nav-icon,.nav button[data-drag-active] .nx-nav-icon{transform:none}
+.nav button:active{transform:none}
+main.page{transition:translate 140ms ease-out;touch-action:pan-y}
+main.page[data-motion="next"],main.page[data-motion="prev"],main.page[data-motion="fade"]{animation:nxFastPage 140ms ease-out both}
+main.page.nx-pulling{transition:none;animation:none}
+@keyframes nxFastPage{from{opacity:.8;transform:translateY(3px)}to{opacity:1;transform:none}}
+.portfolio-chart-wrap svg{animation:none}
+.tabs button,.wallettabs button,.walletbuttons button{transition:color 100ms ease,background-color 100ms ease}
+.sheet{animation:nxSheetIn .18s ease-out both}
+.sheetback{animation:nxBackdrop .12s ease-out}
+.nx-refresh-hud{transition:transform .13s ease-out,opacity .1s ease,visibility .1s ease}
+@media(prefers-reduced-motion:reduce){.nx-nav-lens,main.page{transition:none!important;animation:none!important}}

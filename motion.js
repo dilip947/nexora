@@ -14,7 +14,7 @@ export function installMotion({getPage,navigate,refresh,notify}) {
   hud.innerHTML='<span class="nx-refresh-ring" aria-hidden="true"></span><span class="nx-refresh-text"></span>';
   document.body.append(hud);
   const label=hud.querySelector('.nx-refresh-text');
-  let gesture=null, running=false, suppressClickUntil=0, navGesture=null;
+  let gesture=null, running=false, suppressClickUntil=0, navGesture=null, dragFrame=0, touchMoveActive=false;
   const pageEl=()=>document.querySelector('main.page');
   function show(progress, message, spinning=false) {
     hud.dataset.visible='true';
@@ -53,6 +53,7 @@ export function installMotion({getPage,navigate,refresh,notify}) {
     if(e.target.closest('.nav'))e.preventDefault();
   },true);
   function resetNavDrag(g){
+    if(dragFrame){cancelAnimationFrame(dragFrame);dragFrame=0}
     if(!g?.nav)return;
     g.nav.removeAttribute('data-drag');
     g.nav.style.removeProperty('--nav-drag');
@@ -83,18 +84,20 @@ export function installMotion({getPage,navigate,refresh,notify}) {
       const selection=window.getSelection?.();
       if(selection?.anchorNode&&g.nav.contains(selection.anchorNode))selection.removeAllRanges();
     }
-    if(e.cancelable)e.preventDefault();
     const first=g.bounds[0],pitch=(g.bounds.at(-1).left-first.left)/(g.bounds.length-1)||first.width;
     g.position=Math.max(0,Math.min(g.buttons.length-1,(e.clientX-first.left-first.width/2)/pitch));
     g.index=Math.round(g.position);
-    g.nav.style.setProperty('--nav-drag',String(g.position));
-    g.buttons.forEach((b,i)=>{if(i===g.index)b.dataset.dragActive='true';else b.removeAttribute('data-drag-active')});
-  },{passive:false});
+    if(!dragFrame)dragFrame=requestAnimationFrame(()=>{
+      dragFrame=0;if(navGesture!==g||!g.nav.isConnected)return;
+      g.nav.style.setProperty('--nav-drag',String(g.position));
+      if(g.paintedIndex!==g.index){g.buttons.forEach((b,i)=>{if(i===g.index)b.dataset.dragActive='true';else b.removeAttribute('data-drag-active')});g.paintedIndex=g.index}
+    });
+  },{passive:true});
   document.addEventListener('pointerup',e=>{
     const g=navGesture;if(!g||e.pointerId!==g.id)return;
     navGesture=null;
     if(!g.active)return; // Ordinary taps still use native button click.
-    suppressClickUntil=performance.now()+400;
+    suppressClickUntil=performance.now()+180;
     const target=PRIMARY_TABS[g.index],from=g.position;
     resetNavDrag(g);
     if(target&&target!==getPage())navigate(target,from);
@@ -103,19 +106,13 @@ export function installMotion({getPage,navigate,refresh,notify}) {
     if(navGesture?.id!==e.pointerId)return;
     resetNavDrag(navGesture);navGesture=null;
   });
-  document.addEventListener('touchstart',e=>{
-    gesture=null;suppressClickUntil=0;
-    if(running||e.touches.length!==1||document.getElementById('nxsheet'))return;
-    const target=e.target;
-    if(!target.closest('main.page')||target.closest(interactive))return;
-    const t=e.touches[0];
-    if(t.clientX<20||t.clientX>innerWidth-20)return; // Safari system edge navigation
-    const edge=scrollEdge();
-    gesture={x:t.clientX,y:t.clientY,page:getPage(),...edge,mode:null,distance:0,dx:0};
-  },{passive:true});
-  document.addEventListener('touchmove',e=>{
+  function removeTouchMove(){
+    if(touchMoveActive){document.removeEventListener('touchmove',onGestureMove);touchMoveActive=false}
+  }
+  function clearGesture(){gesture=null;removeTouchMove();resetPull()}
+  function onGestureMove(e){
     if(!gesture)return;
-    if(e.touches.length!==1||gesture.page!==getPage()){gesture=null;resetPull();return;}
+    if(e.touches.length!==1||gesture.page!==getPage()){clearGesture();return;}
     const t=e.touches[0],dx=t.clientX-gesture.x,dy=t.clientY-gesture.y;
     if(!gesture.mode){
       if(Math.max(Math.abs(dx),Math.abs(dy))<12)return;
@@ -123,24 +120,40 @@ export function installMotion({getPage,navigate,refresh,notify}) {
         gesture.mode='pull';gesture.sign=dy>0?1:-1;
       }else if(Math.abs(dx)>Math.abs(dy)*1.5&&PRIMARY_TABS.includes(gesture.page)){
         gesture.mode='swipe';
-      }else{gesture=null;return;}
+      }else{clearGesture();return;}
     }
     if(gesture.mode==='pull'){
       const amount=Math.max(0,dy*gesture.sign);
       gesture.distance=amount;
-      if(e.cancelable)e.preventDefault();else {gesture=null;resetPull();return;}
-      const offset=Math.min(76, amount*0.45)*gesture.sign;
-      if(!REDUCE()){pageEl()?.classList.add('nx-pulling');pageEl()?.style.setProperty('--pull-offset',offset+'px');}
+      if(e.cancelable)e.preventDefault();else {clearGesture();return;}
+      const offset=Math.min(58,amount*.34)*gesture.sign;
+      // A very small transform is less expensive than shifting the whole long page.
+      const surface=pageEl();if(!REDUCE()&&surface){surface.classList.add('nx-pulling');surface.style.setProperty('--pull-offset',offset+'px')}
       show(Math.min(1,amount/115),amount>=115?'Release to refresh':'Pull to refresh');
     }else{
       gesture.dx=dx;
-      if(e.cancelable)e.preventDefault();else gesture=null;
+      if((gesture.top||gesture.bottom)&&e.cancelable)e.preventDefault();
     }
-  },{passive:false});
+  }
+  document.addEventListener('touchstart',e=>{
+    removeTouchMove();gesture=null;suppressClickUntil=0;
+    if(running||e.touches.length!==1||document.getElementById('nxsheet'))return;
+    const target=e.target;
+    if(!target.closest('main.page')||target.closest(interactive))return;
+    const t=e.touches[0];
+    if(t.clientX<20||t.clientX>innerWidth-20)return;
+    const edge=scrollEdge();
+    if(!edge.top&&!edge.bottom&&!PRIMARY_TABS.includes(getPage()))return;
+    gesture={x:t.clientX,y:t.clientY,page:getPage(),...edge,mode:null,distance:0,dx:0};
+    // Native scrolling no longer waits on a permanent document-wide non-passive listener.
+    // Only an actual edge candidate needs to cancel native overscroll.
+    document.addEventListener('touchmove',onGestureMove,{passive:!edge.top&&!edge.bottom});
+    touchMoveActive=true;
+  },{passive:true});
   document.addEventListener('touchend',()=>{
-    const g=gesture;gesture=null;
+    const g=gesture;gesture=null;removeTouchMove();
     if(!g)return;
-    if(g.mode)suppressClickUntil=performance.now()+300;
+    if(g.mode)suppressClickUntil=performance.now()+180;
     if(g.mode==='pull'){
       resetPull();
       if(g.distance>=115)void runRefresh();
@@ -149,7 +162,8 @@ export function installMotion({getPage,navigate,refresh,notify}) {
       if(PRIMARY_TABS[index])navigate(PRIMARY_TABS[index]);
     }
   },{passive:true});
-  document.addEventListener('touchcancel',()=>{gesture=null;resetPull();},{passive:true});
+  document.addEventListener('touchcancel',clearGesture,{passive:true});
   return runRefresh;
 }
+
 
