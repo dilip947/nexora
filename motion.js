@@ -1,7 +1,8 @@
 // Screen motion and edge gestures, independent of market-data rendering.
 export const PRIMARY_TABS = ['Home','Markets','Positions','AI','Profile'];
 const REDUCE = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-const interactive = 'input,select,textarea,button,a,[contenteditable],#chart,.book,.tabs,.wallettabs,.sheetback';
+const interactive = 'input,select,textarea,a,[contenteditable],#chart,.book,.tabs,.wallettabs,.sheetback,[data-pull-refresh]';
+const PULL_THRESHOLD=72;
 const scrollEdge = () => {
   const root = document.scrollingElement || document.documentElement;
   return {top: root.scrollTop <= 2, bottom: root.scrollHeight-root.clientHeight-root.scrollTop <= 2};
@@ -14,18 +15,30 @@ export function installMotion({getPage,navigate,refresh,notify}) {
   hud.innerHTML='<span class="nx-refresh-ring" aria-hidden="true"></span><span class="nx-refresh-text"></span>';
   document.body.append(hud);
   const label=hud.querySelector('.nx-refresh-text');
-  let gesture=null, running=false, suppressClickUntil=0, navGesture=null, dragFrame=0, touchMoveActive=false;
-  const pageEl=()=>document.querySelector('main.page');
+  let gesture=null, running=false, suppressClickUntil=0, navGesture=null, dragFrame=0, pullFrame=0, pullPointer=null, latestPull=0;
+  const app=document.getElementById('app');
   function show(progress, message, spinning=false) {
-    hud.dataset.visible='true';
-    hud.dataset.spinning=String(spinning);
-    hud.style.setProperty('--pull-progress',String(progress));
+    if(hud.dataset.visible!=='true')hud.dataset.visible='true';
+    const spin=String(spinning);
+    if(hud.dataset.spinning!==spin)hud.dataset.spinning=spin;
+    const value=String(progress);
+    if(hud.style.getPropertyValue('--pull-progress')!==value)hud.style.setProperty('--pull-progress',value);
     if(label.textContent!==message)label.textContent=message;
   }
   function resetPull(){
-    pageEl()?.classList.remove('nx-pulling');
-    pageEl()?.style.removeProperty('--pull-offset');
-    if(!running){hud.dataset.visible='false';label.textContent='';}
+    if(pullFrame){cancelAnimationFrame(pullFrame);pullFrame=0}
+    latestPull=0;
+    if(!running&&hud.dataset.visible!=='false'){hud.dataset.visible='false';label.textContent='';}
+  }
+  // Animate only the small indicator, never the entire scrollable page or chart.
+  function paintPull(amount){
+    latestPull=amount;
+    if(pullFrame)return;
+    pullFrame=requestAnimationFrame(()=>{
+      pullFrame=0;if(running)return;
+      if(latestPull<=0){resetPull();return;}
+      show(Math.min(1,latestPull/PULL_THRESHOLD),latestPull>=PULL_THRESHOLD?'Release to refresh':'Pull to refresh');
+    })
   }
   async function runRefresh(){
     if(running||document.getElementById('nxsheet'))return;
@@ -38,7 +51,7 @@ export function installMotion({getPage,navigate,refresh,notify}) {
     try{ok=await refresh();}catch{}
     finally{
       // Only keep the spinner briefly visible; the network, not a fake delay, controls completion.
-      await new Promise(resolve=>setTimeout(resolve,Math.max(0,350-(performance.now()-start))));
+      await new Promise(resolve=>setTimeout(resolve,Math.max(0,450-(performance.now()-start))));
       running=false;
       resetPull();
       if(!ok)notify('Some data could not refresh. Try again.');
@@ -106,64 +119,92 @@ export function installMotion({getPage,navigate,refresh,notify}) {
     if(navGesture?.id!==e.pointerId)return;
     resetNavDrag(navGesture);navGesture=null;
   });
-  function removeTouchMove(){
-    if(touchMoveActive){document.removeEventListener('touchmove',onGestureMove);touchMoveActive=false}
+  function clearGesture(){gesture=null;if(!pullPointer)resetPull()}
+  function finishPull(distance){
+    resetPull();
+    suppressClickUntil=performance.now()+180;
+    if(distance>=PULL_THRESHOLD)void runRefresh();
   }
-  function clearGesture(){gesture=null;removeTouchMove();resetPull()}
   function onGestureMove(e){
-    if(!gesture)return;
-    if(e.touches.length!==1||gesture.page!==getPage()){clearGesture();return;}
-    const t=e.touches[0],dx=t.clientX-gesture.x,dy=t.clientY-gesture.y;
-    if(!gesture.mode){
-      if(Math.max(Math.abs(dx),Math.abs(dy))<12)return;
-      if(Math.abs(dy)>Math.abs(dx)*1.3&&((gesture.top&&dy>0)||(gesture.bottom&&dy<0))){
-        gesture.mode='pull';gesture.sign=dy>0?1:-1;
-      }else if(Math.abs(dx)>Math.abs(dy)*1.5&&PRIMARY_TABS.includes(gesture.page)){
-        gesture.mode='swipe';
+    // Registered on the stable app surface before a gesture begins. Safari otherwise
+    // may commit to native scrolling before a listener installed in touchstart exists.
+    const g=gesture;
+    if(!g)return;
+    if(e.touches.length!==1||g.page!==getPage()){clearGesture();return;}
+    const t=e.touches[0],dx=t.clientX-g.x,dy=t.clientY-g.y;
+    if(!g.mode){
+      if(Math.max(Math.abs(dx),Math.abs(dy))<8)return;
+      if(Math.abs(dy)>Math.abs(dx)*1.2&&((g.top&&dy>0)||(g.bottom&&dy<0))){
+        g.mode='pull';g.sign=dy>0?1:-1;
+      }else if(Math.abs(dx)>Math.abs(dy)*1.5&&PRIMARY_TABS.includes(g.page)&&!g.control){
+        g.mode='swipe';
       }else{clearGesture();return;}
     }
-    if(gesture.mode==='pull'){
-      const amount=Math.max(0,dy*gesture.sign);
-      gesture.distance=amount;
-      if(e.cancelable)e.preventDefault();else {clearGesture();return;}
-      const offset=Math.min(58,amount*.34)*gesture.sign;
-      // A very small transform is less expensive than shifting the whole long page.
-      const surface=pageEl();if(!REDUCE()&&surface){surface.classList.add('nx-pulling');surface.style.setProperty('--pull-offset',offset+'px')}
-      show(Math.min(1,amount/115),amount>=115?'Release to refresh':'Pull to refresh');
+    if(g.mode==='pull'){
+      g.distance=Math.max(0,dy*g.sign);
+      // Some iOS versions deliver non-cancelable moves during rubber-band overscroll.
+      // Continue measuring the gesture rather than dismissing the indicator immediately.
+      if(e.cancelable)e.preventDefault();
+      paintPull(g.distance);
     }else{
-      gesture.dx=dx;
-      if((gesture.top||gesture.bottom)&&e.cancelable)e.preventDefault();
+      g.dx=dx;
+      if(e.cancelable)e.preventDefault();
     }
   }
-  document.addEventListener('touchstart',e=>{
-    removeTouchMove();gesture=null;suppressClickUntil=0;
+  app.addEventListener('touchstart',e=>{
+    gesture=null;suppressClickUntil=0;
     if(running||e.touches.length!==1||document.getElementById('nxsheet'))return;
     const target=e.target;
     if(!target.closest('main.page')||target.closest(interactive))return;
-    const t=e.touches[0];
-    if(t.clientX<20||t.clientX>innerWidth-20)return;
-    const edge=scrollEdge();
-    if(!edge.top&&!edge.bottom&&!PRIMARY_TABS.includes(getPage()))return;
-    gesture={x:t.clientX,y:t.clientY,page:getPage(),...edge,mode:null,distance:0,dx:0};
-    // Native scrolling no longer waits on a permanent document-wide non-passive listener.
-    // Only an actual edge candidate needs to cancel native overscroll.
-    document.addEventListener('touchmove',onGestureMove,{passive:!edge.top&&!edge.bottom});
-    touchMoveActive=true;
+    const t=e.touches[0],edge=scrollEdge();
+    if(t.clientX<16||t.clientX>innerWidth-16)return;
+    const control=!!target.closest('button');
+    if(!edge.top&&!edge.bottom&&(!PRIMARY_TABS.includes(getPage())||control))return;
+    gesture={x:t.clientX,y:t.clientY,page:getPage(),...edge,control,mode:null,distance:0,dx:0};
   },{passive:true});
+  // Scope the non-passive listener to the app, not the document. Its idle path is a
+  // single null check and ordinary vertical scroll is never canceled.
+  app.addEventListener('touchmove',onGestureMove,{passive:false});
   document.addEventListener('touchend',()=>{
-    const g=gesture;gesture=null;removeTouchMove();
+    const g=gesture;gesture=null;
     if(!g)return;
-    if(g.mode)suppressClickUntil=performance.now()+180;
-    if(g.mode==='pull'){
-      resetPull();
-      if(g.distance>=115)void runRefresh();
-    }else if(g.mode==='swipe'&&Math.abs(g.dx)>=75){
+    if(g.mode==='pull')finishPull(g.distance);
+    else if(g.mode==='swipe'&&Math.abs(g.dx)>=75){
+      suppressClickUntil=performance.now()+180;
       const index=PRIMARY_TABS.indexOf(g.page)+(g.dx<0?1:-1);
       if(PRIMARY_TABS[index])navigate(PRIMARY_TABS[index]);
     }
   },{passive:true});
   document.addEventListener('touchcancel',clearGesture,{passive:true});
+  // The small top handle is also a reliable pull target on iOS. Its touch-action:none
+  // applies only to this control, allowing smooth native scrolling everywhere else.
+  app.addEventListener('pointerdown',e=>{
+    const target=e.target.closest('[data-pull-refresh]');
+    if(!target||!e.isPrimary||e.button!==0||running||document.getElementById('nxsheet'))return;
+    suppressClickUntil=0;
+    pullPointer={id:e.pointerId,target,x:e.clientX,y:e.clientY,distance:0,active:false};
+  });
+  app.addEventListener('pointermove',e=>{
+    const p=pullPointer;if(!p||e.pointerId!==p.id)return;
+    const dx=e.clientX-p.x,dy=e.clientY-p.y;
+    if(!p.active){
+      if(Math.max(Math.abs(dx),Math.abs(dy))<8)return;
+      if(dy<=0||Math.abs(dx)>Math.abs(dy)){pullPointer=null;suppressClickUntil=performance.now()+180;return;}
+      p.active=true;try{p.target.setPointerCapture(p.id)}catch{}
+    }
+    p.distance=Math.max(0,dy);paintPull(p.distance);
+  },{passive:true});
+  document.addEventListener('pointerup',e=>{
+    const p=pullPointer;if(!p||p.id!==e.pointerId)return;
+    pullPointer=null;if(p.active)finishPull(p.distance);
+    try{if(p.target.hasPointerCapture(p.id))p.target.releasePointerCapture(p.id)}catch{}
+  });
+  document.addEventListener('pointercancel',e=>{
+    if(pullPointer?.id!==e.pointerId)return;
+    pullPointer=null;resetPull();
+  });
   return runRefresh;
 }
+
 
 
