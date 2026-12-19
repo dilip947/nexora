@@ -14,7 +14,7 @@ export function installMotion({getPage,navigate,refresh,notify}) {
   hud.innerHTML='<span class="nx-refresh-ring" aria-hidden="true"></span><span class="nx-refresh-text"></span>';
   document.body.append(hud);
   const label=hud.querySelector('.nx-refresh-text');
-  let gesture=null, running=false, suppressClickUntil=0;
+  let gesture=null, running=false, suppressClickUntil=0, navGesture=null;
   const pageEl=()=>document.querySelector('main.page');
   function show(progress, message, spinning=false) {
     hud.dataset.visible='true';
@@ -48,6 +48,61 @@ export function installMotion({getPage,navigate,refresh,notify}) {
     if(performance.now()<suppressClickUntil){e.preventDefault();e.stopImmediatePropagation();return;}
     if(e.target.closest('[data-refresh]'))void runRefresh();
   },true);
+  // Prevent Safari long-press selection/copy on the tab bar only.
+  for(const type of ['selectstart','contextmenu','dragstart'])document.addEventListener(type,e=>{
+    if(e.target.closest('.nav'))e.preventDefault();
+  },true);
+  function resetNavDrag(g){
+    if(!g?.nav)return;
+    g.nav.removeAttribute('data-drag');
+    g.nav.style.removeProperty('--nav-drag');
+    g.nav.querySelectorAll('[data-drag-active]').forEach(b=>b.removeAttribute('data-drag-active'));
+    try{if(g.nav.hasPointerCapture(g.id))g.nav.releasePointerCapture(g.id)}catch{}
+  }
+  document.addEventListener('pointerdown',e=>{
+    if(!e.isPrimary||e.button!==0)return;
+    const nav=e.target.closest('.nav');
+    if(!nav||document.getElementById('nxsheet'))return;
+    suppressClickUntil=0;
+    const current=PRIMARY_TABS.indexOf(getPage());
+    const buttons=[...nav.querySelectorAll('[data-nav]')];
+    if(buttons.length!==PRIMARY_TABS.length)return;
+    const bounds=buttons.map(b=>b.getBoundingClientRect());
+    navGesture={nav,id:e.pointerId,x:e.clientX,y:e.clientY,buttons,bounds,active:false,index:current,position:current};
+  });
+  document.addEventListener('pointermove',e=>{
+    const g=navGesture;if(!g||e.pointerId!==g.id)return;
+    if(!g.nav.isConnected){navGesture=null;return;}
+    const dx=e.clientX-g.x,dy=e.clientY-g.y;
+    if(!g.active){
+      if(Math.abs(dx)<8&&Math.abs(dy)<8)return;
+      if(Math.abs(dx)<Math.abs(dy)){navGesture=null;return;}
+      g.active=true;g.nav.dataset.slide='false';g.nav.dataset.drag='true';
+      try{g.nav.setPointerCapture(e.pointerId)}catch{}
+      // Cancel any visible selected text left by an earlier iOS long press.
+      const selection=window.getSelection?.();
+      if(selection?.anchorNode&&g.nav.contains(selection.anchorNode))selection.removeAllRanges();
+    }
+    if(e.cancelable)e.preventDefault();
+    const first=g.bounds[0],pitch=(g.bounds.at(-1).left-first.left)/(g.bounds.length-1)||first.width;
+    g.position=Math.max(0,Math.min(g.buttons.length-1,(e.clientX-first.left-first.width/2)/pitch));
+    g.index=Math.round(g.position);
+    g.nav.style.setProperty('--nav-drag',String(g.position));
+    g.buttons.forEach((b,i)=>{if(i===g.index)b.dataset.dragActive='true';else b.removeAttribute('data-drag-active')});
+  },{passive:false});
+  document.addEventListener('pointerup',e=>{
+    const g=navGesture;if(!g||e.pointerId!==g.id)return;
+    navGesture=null;
+    if(!g.active)return; // Ordinary taps still use native button click.
+    suppressClickUntil=performance.now()+400;
+    const target=PRIMARY_TABS[g.index],from=g.position;
+    resetNavDrag(g);
+    if(target&&target!==getPage())navigate(target,from);
+  });
+  document.addEventListener('pointercancel',e=>{
+    if(navGesture?.id!==e.pointerId)return;
+    resetNavDrag(navGesture);navGesture=null;
+  });
   document.addEventListener('touchstart',e=>{
     gesture=null;suppressClickUntil=0;
     if(running||e.touches.length!==1||document.getElementById('nxsheet'))return;
@@ -97,3 +152,4 @@ export function installMotion({getPage,navigate,refresh,notify}) {
   document.addEventListener('touchcancel',()=>{gesture=null;resetPull();},{passive:true});
   return runRefresh;
 }
+

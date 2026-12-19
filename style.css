@@ -61,3 +61,48 @@ main.page[data-motion="fade"]{animation:nxScreenFade .24s var(--nx-ease) both}
 .nx-refresh-button{display:block;margin:28px auto 0;background:#ffffff07;border-color:#ffffff15;color:#b7bac4;padding:9px 16px;font-size:12px}
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.nav,.search,.sheet,.nx-refresh-hud{background:#22252c}}
 @media(prefers-reduced-motion:reduce){main.page{translate:none!important}.nx-refresh-hud{transform:translate(-50%,0)!important}.nx-refresh-ring{transform:none}.nx-awaiting{background:#242832}}
+
+
+/* A custom Nexora glass capsule: moving optics only, never duplicated text. */
+.nav,.nav *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+.nav{touch-action:none;isolation:isolate;overflow:visible;align-items:stretch;gap:0;padding:5px;min-height:66px;background:linear-gradient(155deg,#ffffff12,#ffffff03 48%),rgba(23,27,33,.78);border-color:#b8c5d33b;box-shadow:0 12px 34px #0009,inset 0 1px 1px #ffffff24}
+.nav::before{display:none}
+.nav button{position:relative;z-index:1;min-width:0;flex:1 1 0;padding:9px 1px 7px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;font-size:12px;font-weight:560;letter-spacing:.02em;color:#a2a8b2;border-radius:30px;touch-action:none}
+.nav button span{font-size:10.5px;line-height:1.2;white-space:nowrap}
+.nav button .nx-nav-icon{width:24px;height:24px;display:block;flex:none;transition:transform .28s var(--nx-ease);pointer-events:none}
+.nav button.selected,.nav button[data-drag-active]{color:#fff}
+.nav button.selected .nx-nav-icon,.nav button[data-drag-active] .nx-nav-icon{transform:translateY(-1px) scale(1.05)}
+.nav button:focus-visible{outline:2px solid #bde1e9;outline-offset:-4px}
+.nx-nav-lens{position:absolute;top:5px;bottom:5px;left:5px;width:calc((100% - 10px)/5);border-radius:34px;z-index:0;box-sizing:border-box;pointer-events:none;transform:translateX(calc(var(--nav-current,0)*100%));
+  background:radial-gradient(ellipse at 12% 0%,#e8f8ff2d,transparent 43%),linear-gradient(145deg,#d8e6f41f,#8ea5c20a 46%,#ecf9ff14 100%);
+  border:1px solid #cadae861;box-shadow:inset 1px 1px 2px #f3faff57,inset -1px -1px 2px #91ceeb2b,inset 0 0 10px #a9c8eb17,0 4px 10px #0005,0 0 10px #c3deff10;
+  transition:transform .34s cubic-bezier(.18,.85,.26,1.10),opacity .2s ease;will-change:transform
+}
+.nx-nav-lens::after{content:"";position:absolute;inset:2px;border-radius:inherit;pointer-events:none;background:linear-gradient(116deg,#ffddc52a 0%,transparent 15%,transparent 85%,#b1e7ff33 100%);box-shadow:inset 0 1px 1px #ffffff12}
+.nav[data-no-selection="true"] .nx-nav-lens{opacity:0}
+.nav[data-slide="true"] .nx-nav-lens{animation:nxLensTravel .46s cubic-bezier(.18,.82,.24,1.06) both}
+@keyframes nxLensTravel{
+  0%{transform:translateX(calc(var(--nav-from,0)*100%)) scaleX(1) scaleY(1)}
+  42%{transform:translateX(calc((var(--nav-from,0) + var(--nav-current,0))*50%)) scaleX(1.27) scaleY(.96)}
+  76%{transform:translateX(calc(var(--nav-current,0)*100%)) scaleX(.94) scaleY(1.02)}
+  100%{transform:translateX(calc(var(--nav-current,0)*100%)) scale(1)}
+}
+.nav[data-drag="true"] .nx-nav-lens{opacity:1;animation:none;transition:transform .06s linear;transform:translateX(calc(var(--nav-drag,0)*100%)) scaleX(1.13) scaleY(1.04);box-shadow:inset 1px 1px 3px #f0f8ff70,inset -2px -1px 4px #92d9f749,0 5px 12px #0006}
+.search{bottom:calc(max(10px,env(safe-area-inset-bottom)) + 78px);z-index:4}
+main{padding-bottom:calc(166px + env(safe-area-inset-bottom,0px))}
+.portfolio-mode{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:12px 0 4px;flex-wrap:wrap}
+.portfolio-return{display:flex;flex-direction:column;gap:3px}
+.portfolio-return strong{font-size:23px;font-weight:750;color:var(--return-color,#26a69a);font-variant-numeric:tabular-nums;letter-spacing:-.55px}
+.portfolio-return small{font-size:11px}
+.portfolio-switch{display:flex;align-items:center;gap:2px;padding:3px;border:1px solid #ffffff14;background:#ffffff05;border-radius:22px}
+.portfolio-switch button{border:none;background:transparent;padding:6px 9px;font-size:11px;color:#a2a8b2;white-space:nowrap}
+.portfolio-switch button.active{color:#e8edf4;background:#ffffff16;box-shadow:inset 0 1px 1px #ffffff12}
+.portfolio-chart-wrap{position:relative;min-height:120px;margin-top:10px}
+.portfolio-chart-wrap svg{display:block;animation:nxGraphAppear .35s ease-out}
+.portfolio-empty{position:absolute;inset:0;display:grid;place-items:center;font-size:12px;color:#9b9fac;text-align:center;padding:12px}
+.portfolio-empty[hidden]{display:none}
+.portfolio-ranges{display:flex;justify-content:space-between;gap:4px}
+.portfolio-ranges button{flex:1;min-width:0}
+@keyframes nxGraphAppear{from{opacity:.5;transform:translateY(3px)}to{opacity:1;transform:none}}
+@media(max-width:370px){.portfolio-mode{gap:6px}.portfolio-switch button{padding:5px 7px}.portfolio-return strong{font-size:20px}.nav button span{font-size:9px}}
+@media(prefers-reduced-motion:reduce){.nx-nav-lens{transition:none!important;animation:none!important}.nav button .nx-nav-icon{transform:none!important}}
