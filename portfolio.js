@@ -46,7 +46,7 @@ export function illustrativeSeries(range){
  const idx=Math.max(0,PORTFOLIO_RANGES.indexOf(range)),ends=[0.86,-1.24,4.72,8.35,16.28];
  let seed=113+idx*97;const random=()=>{seed=(seed*16807)%2147483647;return seed/2147483647};
  const change=ends[idx],noise=Math.max(1,Math.abs(change)*.58);
- const values=Array.from({length:33},(_,i)=>{const t=i/32;return 100+change*t+Math.sin(Math.PI*t)*(Math.sin(i*.8+idx)*noise*.57+(random()-.5)*noise*.45);});
+ const values=Array.from({length:145},(_,i)=>{const t=i/144;return 100+change*t+Math.sin(Math.PI*t)*(noise*(.32*Math.sin(i*.14+idx)+.14*Math.sin(i*.39)+.065*Math.cos(i*.82)+(random()-.5)*.13));});
  // Ensure the plotted endpoints exactly determine the displayed illustrative return.
  values[0]=100;values[values.length-1]=100+change;
  return {values,percent:(values.at(-1)-values[0])/values[0]*100,label:'Illustrative history · no recorded range yet',illustrative:true};
@@ -58,6 +58,7 @@ export function graphGeometry(data){
  return [+(fraction*320).toFixed(2),+(72-(v-min)/span*64).toFixed(2)];
  });
  let line='M'+points[0].join(' ');
- for(let i=1;i<points.length;i++){const a=points[i-1],b=points[i],mid=(a[0]+b[0])/2;line+=' C'+mid+' '+a[1]+' '+mid+' '+b[1]+' '+b.join(' ');}
- return {line,fill:line+' L320 80 L0 80 Z',last:points.at(-1),color:data.percent!==null&&data.percent<0?'#ef6461':'#26a69a'};
+ for(let i=1;i<points.length;i++){const a=points[i-1],b=points[i],mid=(a[0]+b[0])/2;line+=' L'+b.join(' ');}
+ return {line,fill:line+' L320 80 L0 80 Z',last:points.at(-1),color:data.percent!==null&&data.percent<0?'#ff7389':'#51edbc'};
 }
+

@@ -1,5 +1,5 @@
 // Screen motion and edge gestures, independent of market-data rendering.
-export const PRIMARY_TABS = ['Home','Markets','Positions','AI','Profile'];
+export const PRIMARY_TABS = ['Home','Markets','Positions','Wallet','Profile'];
 const REDUCE = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const interactive = 'input,select,textarea,a,[contenteditable],#chart,.book,.tabs,.wallettabs,.sheetback,[data-pull-refresh]';
 const PULL_THRESHOLD=72;
@@ -23,7 +23,7 @@ export function installMotion({getPage,navigate,refresh,notify}) {
     if(hud.dataset.spinning!==spin)hud.dataset.spinning=spin;
     const value=String(progress);
     if(hud.style.getPropertyValue('--pull-progress')!==value)hud.style.setProperty('--pull-progress',value);
-    if(label.textContent!==message)label.textContent=message;
+    if(label.textContent!==message)label.textContent=message;hud.dataset.armed=String(latestPull>=PULL_THRESHOLD);
   }
   function resetPull(){
     if(pullFrame){cancelAnimationFrame(pullFrame);pullFrame=0}
